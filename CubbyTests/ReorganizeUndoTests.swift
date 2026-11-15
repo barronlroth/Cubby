@@ -15,7 +15,7 @@ struct ReorganizeUndoTests {
         let defaults = try #require(UserDefaults(suiteName: "ReorganizeUndoTests-\(UUID().uuidString)"))
         return AppStore(
             repository: repository,
-            hiddenSharedHomeIDStore: HiddenSharedHomeIDStore(userDefaults: defaults)
+            legacyLeftHomeDefaults: defaults
         )
     }
 
