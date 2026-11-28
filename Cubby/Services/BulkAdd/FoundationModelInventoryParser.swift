@@ -278,6 +278,10 @@ actor FoundationModelInventoryParser: InventoryTranscriptParsing {
             .filter { !BulkAddText.spokenKey($0).isEmpty }
             .filter { !["unknown", "none", "n/a", "unsorted"].contains(BulkAddText.spokenKey($0)) }
             .filter { !BulkAddText.isPositionDetail($0) }
+            // "Tool > Tool": the model sometimes repeats a level.
+            .reduce(into: [String]()) { path, segment in
+                if path.last.map(BulkAddText.spokenKey) != BulkAddText.spokenKey(segment) { path.append(segment) }
+            }
     }
 
     /// The whole home is not a location of its own ("House > Shed" is the shed).

@@ -89,6 +89,10 @@ struct WalkAndTalkView: View {
         .onChange(of: session.phase) { _, phase in
             if phase == .finished || isFailed(phase) { onFinished() }
         }
+        // Sorting runs only while Cubby is on screen, so don't let auto-lock stall the live list.
+        // Locking with the side button still works, and recording continues.
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
 
     private var statusHeader: some View {
