@@ -96,6 +96,42 @@ struct AddItemsToCubbyIntent: AppIntent {
     }
 }
 
+/// Opens Cubby to transcribe a recording on device (for example a Voice Memo) and review the
+/// items found in it. Nothing is saved until the user confirms the review in the app.
+struct AddItemsFromRecordingIntent: AppIntent {
+    static let title: LocalizedStringResource = "Add Items from Recording"
+    static let description = IntentDescription(
+        "Open Cubby to transcribe a recording of a walk-around on this iPhone and review the items in it before adding them.",
+        categoryName: "Inventory"
+    )
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    static let supportedModes: IntentModes = .foreground
+
+    @Parameter(
+        title: "Recording",
+        description: "An audio file, such as a voice memo.",
+        supportedContentTypes: [.audio]
+    )
+    var recording: IntentFile
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Add items from \(\.$recording) to Cubby")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        let fileExtension = recording.filename.split(separator: ".").last.map(String.init) ?? "m4a"
+        let url = try BulkAddAudioImport.store(data: recording.data, fileExtension: fileExtension)
+        do {
+            try await SiriInventoryService.shared.addItems(audioURL: url)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+        return .result()
+    }
+}
+
 struct CubbyAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(

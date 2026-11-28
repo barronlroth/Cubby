@@ -2,14 +2,14 @@ import Foundation
 
 /// Where a parsed row should be saved: an existing location in the target home,
 /// or a new location path that is created only when the review is saved.
-enum BulkAddDestination: Hashable {
+enum BulkAddDestination: Hashable, Codable {
     case existing(UUID)
     case new([String])
 }
 
 /// One item produced by the parser, the JSON path, or the plain-list fallback.
 /// Candidates are deduplicated before they become editable review rows.
-struct BulkAddCandidate: Equatable {
+struct BulkAddCandidate: Equatable, Codable {
     var name: String
     var emoji: String?
     var destination: BulkAddDestination?

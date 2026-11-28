@@ -20,5 +20,11 @@
 	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Cubby Dev</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Cubby listens while you walk around and describe where things are, so it can add them for you. Speech is processed on this iPhone.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 </dict>
 </plist>

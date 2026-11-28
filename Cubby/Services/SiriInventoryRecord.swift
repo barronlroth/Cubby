@@ -22,6 +22,8 @@ struct SiriNavigationRequest: Identifiable, Equatable {
         case search(String)
         /// Text to review before adding items, from the "Add Items to Cubby" action.
         case addItems(String)
+        /// A recording to transcribe on device, from the "Add Items from Recording" action.
+        case addItemsFromAudio(URL)
     }
 
     let id = UUID()

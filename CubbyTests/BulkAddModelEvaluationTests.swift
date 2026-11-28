@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Testing
 @testable import Cubby
 
@@ -102,6 +103,79 @@ struct BulkAddModelEvaluationTests {
         #expect(totalExpected > 0)
     }
 }
+
+/// Live Walk & Talk on device: plays sample walk-arounds in real time through speech
+/// recognition, passage splitting, and the real parser, then reports lag and accuracy.
+/// Opt-in (CUBBY_WALK_EVAL=1); the long sample lives in CubbyTests/Fixtures/Local (not in git).
+@Suite(
+    "Walk & Talk: on-device live evaluation",
+    .serialized,
+    .enabled(if: ProcessInfo.processInfo.environment["CUBBY_WALK_EVAL"] == "1"),
+    .enabled(if: FoundationModelInventoryParser.currentAvailability().isAvailable)
+)
+@MainActor
+struct WalkAndTalkEvaluationTests {
+    @Test("Real-time walk-arounds", arguments: ["walk-short", "walk-long"])
+    func live(sample: String) async throws {
+        guard let url = Bundle(for: EvalBundleToken.self).url(forResource: sample, withExtension: "m4a") else {
+            print("WALK|\(sample)|missing fixture, skipped")
+            return
+        }
+        // Keep the screen on so the app stays in the foreground, like someone watching the list.
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { UIApplication.shared.isIdleTimerDisabled = false }
+        let tree = BulkAddModelEvaluationTests.tree("seeded")
+        let session = WalkSession(tree: tree, parser: FoundationModelInventoryParser(), sortsItems: true, store: nil)
+        let cpuStart = Self.cpuSeconds()
+        let wallStart = Date()
+        session.startFile(
+            url: url,
+            speed: 1,
+            transcriber: SpeechStreamTranscriber(locale: Locale(identifier: "en-US"), contextualStrings: Array(Set(tree.entries.flatMap(\.path))))
+        )
+        var lastCount = 0
+        while session.phase != .finished {
+            if case .failed(let message) = session.phase { Issue.record("failed: \(message)"); return }
+            if session.candidates.count != lastCount {
+                lastCount = session.candidates.count
+                print("WALK|\(sample)|t=\(Int(Date().timeIntervalSince(wallStart)))s items=\(lastCount)")
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        let wall = Date().timeIntervalSince(wallStart)
+        let cpu = Self.cpuSeconds() - cpuStart
+        let lags = session.sortedPassages.map { $0.sortedAt - $0.audioEnd }
+        print("WALK|\(sample)|wall=\(Int(wall))s cpu=\(Int(cpu))s (\(Int(cpu / wall * 100))% of one core) passages=\(lags.count)")
+        print("WALK|\(sample)|lag per passage (s): \(lags.map { String(format: "%.1f", $0) }.joined(separator: ", "))")
+        print("WALK|\(sample)|transcript words=\(session.transcript.split(separator: " ").count)")
+        print("WALK|\(sample)|transcript: \(session.transcript.prefix(400))")
+        for candidate in session.candidates {
+            print("WALK|  \(candidate.name) → \(candidate.destination.map(tree.displayPath(for:)) ?? "(none)")")
+        }
+        let expected = sample == "walk-long" ? SampleWalkAround.longExpected : Array(BulkAddModelEvaluationTests.cases[1].expected)
+        var correct = 0
+        for expectation in expected {
+            let match = session.candidates.first { BulkAddText.itemKey($0.name) == BulkAddText.itemKey(expectation.item) }
+                ?? session.candidates.first { BulkAddText.wordsContain(BulkAddText.spokenKey($0.name), BulkAddText.spokenKey(expectation.item))
+                    || BulkAddText.wordsContain(BulkAddText.spokenKey(expectation.item), BulkAddText.spokenKey($0.name)) }
+            let place = match?.destination.map(tree.displayPath(for:))
+            let ok = place.map { BulkAddText.normalized($0) == BulkAddText.normalized(expectation.location) } ?? false
+            if ok { correct += 1 }
+            print("WALK|  expect \(expectation.item) @ \(expectation.location): \(ok ? "OK" : "MISS (got \(match?.name ?? "-") @ \(place ?? "-"))")")
+        }
+        print("WALK|\(sample)|score \(correct)/\(expected.count)")
+        #expect(!session.transcript.isEmpty)
+    }
+
+    static func cpuSeconds() -> Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec)
+            + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
+    }
+}
+
+private final class EvalBundleToken {}
 
 enum SampleWalkAround {
     static let kitchen = "Kitchen. The junk drawer has the batteries, AA and AAA, a tape measure, and the spare house keys. Under the sink, the fire extinguisher. In the pantry on the left side there's the stand mixer. Actually no, I gave the bread machine away so skip that one."

@@ -128,6 +128,12 @@ final class SiriInventoryService: ObservableObject {
         navigationRequest = SiriNavigationRequest(destination: .addItems(text))
     }
 
+    /// Opens Walk & Talk on a recording. It is transcribed on device and shown for review.
+    func addItems(audioURL: URL) async throws {
+        _ = try await recordsForRequest()
+        navigationRequest = SiriNavigationRequest(destination: .addItemsFromAudio(audioURL))
+    }
+
     /// Refresh the UI snapshot only when its presenter can actually navigate.
     /// Doing this underneath an active editor can invalidate its interaction host.
     func prepareQueuedNavigation(id: UUID) -> Bool {

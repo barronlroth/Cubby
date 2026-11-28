@@ -29,3 +29,6 @@ screenshots/
 .asc/artifacts/
 .asc/reports/
 artifacts/
+
+# Large local-only audio fixtures for on-device evaluation
+CubbyTests/Fixtures/Local/

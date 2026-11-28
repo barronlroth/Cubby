@@ -52,8 +52,21 @@ struct BulkAddParseProgress: Equatable {
     let totalPassages: Int
 }
 
+/// Items found in one passage, and where the speaker is at its end.
+struct BulkAddPassageOutput: Sendable, Equatable {
+    var candidates: [BulkAddCandidate]
+    var carriedPlace: [String]
+}
+
 protocol InventoryTranscriptParsing: Sendable {
     func availability() async -> BulkAddAIAvailability
+    /// Reads one passage. Used by live recording, which hands over passages as they are spoken.
+    func parsePassage(
+        text: String,
+        context: String,
+        carriedPlace: [String],
+        tree: BulkAddLocationTree
+    ) async throws -> BulkAddPassageOutput
     func parse(
         transcript: String,
         homeName: String,
@@ -128,28 +141,14 @@ actor FoundationModelInventoryParser: InventoryTranscriptParsing {
             for chunk in chunks {
                 try Task.checkCancellation()
                 do {
-                    let result = try await readPassage(
-                        context: chunk.context,
+                    let output = try await parsePassage(
                         text: chunk.text,
+                        context: chunk.context,
                         carriedPlace: carriedPlace,
-                        tree: tree,
-                        allowSplit: true
+                        tree: tree
                     )
-                    for row in Self.withoutContainerRows(result.rows) {
-                        let candidate = Self.candidate(
-                            name: row.name, quantity: row.quantity, emoji: row.emoji,
-                            place: row.place, tree: tree, carriedPlace: carriedPlace
-                        )
-                        candidates.append(candidate)
-                        if let placed = candidate.destination.flatMap(tree.pathComponents(for:)),
-                           !Self.cleanPlace(row.place).isEmpty {
-                            carriedPlace = placed
-                        }
-                    }
-                    let ending = Self.cleanPlace(result.endingPlace)
-                    if !ending.isEmpty, let resolved = tree.destination(forPath: ending).flatMap(tree.pathComponents(for:)) {
-                        carriedPlace = resolved
-                    }
+                    candidates += output.candidates
+                    carriedPlace = output.carriedPlace
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
@@ -167,6 +166,46 @@ actor FoundationModelInventoryParser: InventoryTranscriptParsing {
                 throw failedPassages == chunks.count ? BulkAddParserError.modelFailed : BulkAddParserError.nothingFound
             }
             return BulkAddMerger().merge(candidates)
+        }
+        #endif
+        throw BulkAddParserError.unavailable(.unsupported)
+    }
+
+    func parsePassage(
+        text: String,
+        context: String,
+        carriedPlace: [String],
+        tree: BulkAddLocationTree
+    ) async throws -> BulkAddPassageOutput {
+        let availability = Self.currentAvailability()
+        guard availability.isAvailable else { throw BulkAddParserError.unavailable(availability) }
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            let result = try await readPassage(
+                context: context,
+                text: text,
+                carriedPlace: carriedPlace,
+                tree: tree,
+                allowSplit: true
+            )
+            var carried = carriedPlace
+            var candidates: [BulkAddCandidate] = []
+            for row in Self.withoutContainerRows(result.rows) {
+                let candidate = Self.candidate(
+                    name: row.name, quantity: row.quantity, emoji: row.emoji,
+                    place: row.place, tree: tree, carriedPlace: carried
+                )
+                candidates.append(candidate)
+                if let placed = candidate.destination.flatMap(tree.pathComponents(for:)),
+                   !Self.cleanPlace(row.place).isEmpty {
+                    carried = placed
+                }
+            }
+            let ending = Self.cleanPlace(result.endingPlace)
+            if !ending.isEmpty, let resolved = tree.destination(forPath: ending).flatMap(tree.pathComponents(for:)) {
+                carried = resolved
+            }
+            return BulkAddPassageOutput(candidates: candidates, carriedPlace: carried)
         }
         #endif
         throw BulkAddParserError.unavailable(.unsupported)
