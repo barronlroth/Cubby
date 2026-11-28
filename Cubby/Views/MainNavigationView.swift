@@ -364,6 +364,10 @@ struct MainNavigationView: View {
             showingBulkAdd = true
             return
         }
+        if WalkDebugOptions.reprocessesLatest, let latest = WalkRecordingStore.shared.all().first {
+            walkRecovery = WalkRecoveryRequest(recordingID: latest.id, action: .reprocess)
+            return
+        }
         #endif
         unfinishedWalk = WalkRecordingStore.shared.all().first
     }

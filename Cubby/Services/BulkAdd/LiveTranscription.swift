@@ -54,8 +54,16 @@ final class SpeechStreamTranscriber: @unchecked Sendable {
 
     init(locale: Locale = .current, contextualStrings: [String] = []) {
         self.locale = locale
-        self.contextualStrings = contextualStrings
+        // Saved place names first, then everyday storage words the recognizer tends to miss
+        // ("top shelf" heard as "talk shelf").
+        self.contextualStrings = contextualStrings + Self.storageVocabulary.filter { !contextualStrings.contains($0) }
     }
+
+    static let storageVocabulary = [
+        "top shelf", "bottom shelf", "middle shelf", "junk drawer", "top drawer", "bin", "tote",
+        "closet", "hall closet", "pantry", "garage", "basement", "attic", "mudroom", "shed",
+        "nightstand", "filing cabinet", "tool wall", "under the sink", "under the bed", "cubby"
+    ]
 
     static var isAvailable: Bool {
         SpeechTranscriber.isAvailable
@@ -100,7 +108,7 @@ final class SpeechStreamTranscriber: @unchecked Sendable {
         if !contextualStrings.isEmpty {
             // Saved location names help the recognizer spell "Red bin" or "Mudroom" the same way.
             let context = AnalysisContext()
-            context.contextualStrings[.general] = Array(contextualStrings.prefix(100))
+            context.contextualStrings[.general] = Array(contextualStrings.prefix(120))
             try? await analyzer.setContext(context)
         }
         guard let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(
@@ -294,8 +302,9 @@ struct PassageBuilder {
         let audioEnd: Double
     }
 
-    var targetWords = 220
-    var maximumWords = 320
+    /// About a minute of talking, so the list keeps up without starving the model of context.
+    var targetWords = 150
+    var maximumWords = 260
     var minimumWordsAtPause = 40
     var pauseSeconds = 3.0
     var contextWords = 40

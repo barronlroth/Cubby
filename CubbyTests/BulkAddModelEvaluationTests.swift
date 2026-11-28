@@ -47,6 +47,11 @@ struct BulkAddModelEvaluationTests {
             Expectation(item: "Fire Extinguisher", location: "Kitchen > Under Sink"),
             Expectation(item: "Stand Mixer", location: "Kitchen > Pantry")
         ]),
+        Case(name: "corrections-seeded", tree: "seeded", ramble: SampleWalkAround.corrections, expected: [
+            Expectation(item: "Air Mattress", location: "Attic"),
+            Expectation(item: "Label Printer", location: "Kitchen > Junk Drawer"),
+            Expectation(item: "Winter Boots", location: "Bedroom > Closet")
+        ]),
         Case(name: "long-walkaround-seeded", tree: "seeded", ramble: SampleWalkAround.long, expected: SampleWalkAround.longExpected),
         Case(name: "long-walkaround-repro", tree: "repro", ramble: SampleWalkAround.long, expected: [])
     ]
@@ -76,7 +81,8 @@ struct BulkAddModelEvaluationTests {
     func evaluate(includesVocabulary: Bool) async throws {
         var totalExpected = 0
         var totalCorrect = 0
-        for testCase in Self.cases {
+        let only = ProcessInfo.processInfo.environment["CUBBY_MODEL_EVAL_CASES"]?.split(separator: ",").map(String.init)
+        for testCase in Self.cases where only == nil || only!.contains(testCase.name) {
             let tree = Self.tree(testCase.tree)
             let parser = FoundationModelInventoryParser(includesVocabulary: includesVocabulary)
             let start = ContinuousClock.now
@@ -179,6 +185,9 @@ private final class EvalBundleToken {}
 
 enum SampleWalkAround {
     static let kitchen = "Kitchen. The junk drawer has the batteries, AA and AAA, a tape measure, and the spare house keys. Under the sink, the fire extinguisher. In the pantry on the left side there's the stand mixer. Actually no, I gave the bread machine away so skip that one."
+
+    /// Self-corrections, including one that only makes sense with the previous sentence.
+    static let corrections = "The guest room is basically empty, the only thing in there is the air mattress, wait, no, I moved the air mattress up to the attic last month. So the air mattress is in the attic. Kitchen junk drawer has the label maker, I mean the label printer, the Brother one. The winter boots are in the garage, actually no, scratch that, they're in the bedroom closet."
 
     static let longExpected: [BulkAddModelEvaluationTests.Expectation] = [
         .init(item: "Headlamps (2)", location: "Garage > Shelf 2 > Red bin"),

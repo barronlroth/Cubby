@@ -214,8 +214,12 @@ actor FoundationModelInventoryParser: InventoryTranscriptParsing {
     static let instructions = """
     You turn a spoken walk-through of a home into an inventory list.
     List each physical belonging the speaker says is kept somewhere. Skip filler, plans, opinions, \
-    and things the speaker says they threw away, lost, gave away, or don't have. When the speaker \
-    corrects themselves, use the correction.
+    and things the speaker says they threw away, lost, gave away, or don't have.
+    The speaker may correct themselves ("wait, no", "actually", "I mean", "scratch that"). Report \
+    only what they finally meant: the corrected item name and the corrected place. "The air \
+    mattress is in the guest room, wait, no, I moved it to the attic" means Air Mattress in Attic, \
+    listed once. If this passage corrects an item from the earlier words, list that item with the \
+    corrected place.
     For each item, write where it is exactly as the speaker described it, from the room down to \
     the smallest container, one part per entry. "In the garage on shelf two, the red bin has \
     headlamps" means Garage, Shelf 2, Red bin. Do not move an item to a different place than the \
@@ -268,10 +272,16 @@ actor FoundationModelInventoryParser: InventoryTranscriptParsing {
     /// The model sometimes returns one string like "Garage > Shelf 2" in a single entry.
     static func cleanPlace(_ place: [String]) -> [String] {
         place.flatMap(BulkAddText.pathComponents)
+            // "Closet, 2 sleeping bags rolled up": keep the place, drop the trailing clause.
+            .map { segment in String(segment.split(separator: ",", maxSplits: 1).first ?? Substring(segment)) }
+            .filter { !genericRoots.contains(BulkAddText.spokenKey($0)) }
             .filter { !BulkAddText.spokenKey($0).isEmpty }
             .filter { !["unknown", "none", "n/a", "unsorted"].contains(BulkAddText.spokenKey($0)) }
             .filter { !BulkAddText.isPositionDetail($0) }
     }
+
+    /// The whole home is not a location of its own ("House > Shed" is the shed).
+    static let genericRoots: Set<String> = ["house", "home", "apartment", "whole house", "inside", "outside", "out back"]
 
     /// "Under the sink" said while in the kitchen means Kitchen > Under Sink. When no part of
     /// the spoken place is a saved location and it starts with a room-relative word, it is
@@ -313,7 +323,7 @@ actor FoundationModelInventoryParser: InventoryTranscriptParsing {
             sections.append("Before this passage the speaker was in: \(carriedPlace.joined(separator: " > "))")
         }
         if !context.isEmpty {
-            sections.append("Earlier words, for context only. Do not list items from them:\n\"\"\"\n\(context)\n\"\"\"")
+            sections.append("Earlier words, for context only. Do not list items from them unless this passage corrects one:\n\"\"\"\n\(context)\n\"\"\"")
         }
         sections.append("Passage:\n\"\"\"\n\(text)\n\"\"\"")
         sections.append("List the items in this passage and where the speaker said each one is.")
@@ -344,7 +354,7 @@ struct GeneratedInventoryRow {
     @Guide(description: "One emoji that matches the item.")
     var emoji: String
 
-    @Guide(description: "Where the speaker said the item is, from the room down to the container, one part per entry. Example: [\"Garage\", \"Shelf 2\", \"Red bin\"]. Empty if the speaker did not say.")
+    @Guide(description: "Where the speaker finally said the item is (after any correction), from the room down to the container, one part per entry. Example: [\"Garage\", \"Shelf 2\", \"Red bin\"]. Empty if the speaker did not say.")
     var place: [String]
 }
 

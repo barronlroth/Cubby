@@ -450,6 +450,12 @@ enum WalkDebugOptions {
         ProcessInfo.processInfo.arguments.contains("WALK_DEBUG_FAIL_PARSER")
     }
 
+    /// `WALK_DEBUG_REPROCESS_LATEST`: at launch, re-process the newest saved walk-around
+    /// (what tapping Re-process on the recovery prompt does).
+    static var reprocessesLatest: Bool {
+        ProcessInfo.processInfo.arguments.contains("WALK_DEBUG_REPROCESS_LATEST")
+    }
+
     /// `WALK_DEBUG_AUTOSTART`: open Add from a List and start recording at launch.
     static var autostart: Bool {
         ProcessInfo.processInfo.arguments.contains("WALK_DEBUG_AUTOSTART")
