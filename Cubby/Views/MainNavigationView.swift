@@ -16,6 +16,9 @@ struct MainNavigationView: View {
     @State private var presentedSiriRequestID: UUID?
     @State private var isSelectingItems = false
     @State private var showingBulkAdd = false
+    @State private var unfinishedWalk: WalkRecording?
+    @State private var walkRecovery: WalkRecoveryRequest?
+    @State private var didCheckUnfinishedWalks = false
 
     @Environment(\.isSearching) private var isSearching
     @Environment(\.dismissSearch) private var dismissSearch
@@ -129,6 +132,37 @@ struct MainNavigationView: View {
         .onAppear {
             restoreSelectedHomeIfNeeded()
             presentPendingSiriNavigation()
+            checkUnfinishedWalks()
+        }
+        .onChange(of: proAccessManager.entitlementState) { _, _ in
+            checkUnfinishedWalks()
+        }
+        .alert(
+            "Unfinished Walk-Around",
+            isPresented: Binding(
+                get: { unfinishedWalk != nil },
+                set: { if !$0 { unfinishedWalk = nil } }
+            ),
+            presenting: unfinishedWalk
+        ) { recording in
+            Button(recording.candidates.isEmpty ? "Finish Sorting" : "Resume Review") {
+                walkRecovery = WalkRecoveryRequest(
+                    recordingID: recording.id,
+                    action: recording.candidates.isEmpty || recording.lastError != nil ? .reprocess : .review
+                )
+            }
+            Button("Re-process Recording") {
+                walkRecovery = WalkRecoveryRequest(recordingID: recording.id, action: .reprocess)
+            }
+            Button("Delete Recording", role: .destructive) {
+                WalkRecordingStore.shared.delete(id: recording.id)
+            }
+            Button("Later", role: .cancel) {}
+        } message: { recording in
+            Text("You have an unfinished walk-around (\(Self.duration(of: recording))). Nothing is added until you review it.")
+        }
+        .sheet(item: $walkRecovery) { request in
+            BulkAddFlowView(initialText: nil, initialHomeID: selectedHome?.id, recovery: request)
         }
         .onChange(of: siriService.navigationRequest?.id) { _, _ in
             presentPendingSiriNavigation()
@@ -205,6 +239,15 @@ struct MainNavigationView: View {
             SiriSearchResultsView(initialQuery: query) {
                 siriService.acknowledgeNavigation(id: request.id)
             }
+        case .addItemsFromAudio(let url):
+            BulkAddFlowView(
+                initialText: nil,
+                initialHomeID: selectedHome?.id,
+                initialAudioURL: url,
+                onAppearHandled: {
+                    siriService.acknowledgeNavigation(id: request.id)
+                }
+            )
         case .addItems(let text):
             BulkAddFlowView(
                 initialText: text,
@@ -310,6 +353,28 @@ struct MainNavigationView: View {
         return canAddItem
             ? "Opens the new item form. Press and hold to add several items from a list."
             : "Select a home to add items"
+    }
+
+    /// Once per launch, offer to finish the newest saved walk-around (for example after a crash).
+    private func checkUnfinishedWalks() {
+        guard !didCheckUnfinishedWalks, proAccessManager.entitlementState == .pro else { return }
+        didCheckUnfinishedWalks = true
+        #if DEBUG
+        if WalkDebugOptions.autostart {
+            showingBulkAdd = true
+            return
+        }
+        if WalkDebugOptions.reprocessesLatest, let latest = WalkRecordingStore.shared.all().first {
+            walkRecovery = WalkRecoveryRequest(recordingID: latest.id, action: .reprocess)
+            return
+        }
+        #endif
+        unfinishedWalk = WalkRecordingStore.shared.all().first
+    }
+
+    static func duration(of recording: WalkRecording) -> String {
+        let seconds = Int(max(recording.elapsed, WalkRecordingStore.shared.audioDuration(for: recording.id)))
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
     private func handleBulkAddTap() {

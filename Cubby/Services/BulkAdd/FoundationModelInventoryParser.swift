@@ -52,8 +52,21 @@ struct BulkAddParseProgress: Equatable {
     let totalPassages: Int
 }
 
+/// Items found in one passage, and where the speaker is at its end.
+struct BulkAddPassageOutput: Sendable, Equatable {
+    var candidates: [BulkAddCandidate]
+    var carriedPlace: [String]
+}
+
 protocol InventoryTranscriptParsing: Sendable {
     func availability() async -> BulkAddAIAvailability
+    /// Reads one passage. Used by live recording, which hands over passages as they are spoken.
+    func parsePassage(
+        text: String,
+        context: String,
+        carriedPlace: [String],
+        tree: BulkAddLocationTree
+    ) async throws -> BulkAddPassageOutput
     func parse(
         transcript: String,
         homeName: String,
@@ -128,28 +141,14 @@ actor FoundationModelInventoryParser: InventoryTranscriptParsing {
             for chunk in chunks {
                 try Task.checkCancellation()
                 do {
-                    let result = try await readPassage(
-                        context: chunk.context,
+                    let output = try await parsePassage(
                         text: chunk.text,
+                        context: chunk.context,
                         carriedPlace: carriedPlace,
-                        tree: tree,
-                        allowSplit: true
+                        tree: tree
                     )
-                    for row in Self.withoutContainerRows(result.rows) {
-                        let candidate = Self.candidate(
-                            name: row.name, quantity: row.quantity, emoji: row.emoji,
-                            place: row.place, tree: tree, carriedPlace: carriedPlace
-                        )
-                        candidates.append(candidate)
-                        if let placed = candidate.destination.flatMap(tree.pathComponents(for:)),
-                           !Self.cleanPlace(row.place).isEmpty {
-                            carriedPlace = placed
-                        }
-                    }
-                    let ending = Self.cleanPlace(result.endingPlace)
-                    if !ending.isEmpty, let resolved = tree.destination(forPath: ending).flatMap(tree.pathComponents(for:)) {
-                        carriedPlace = resolved
-                    }
+                    candidates += output.candidates
+                    carriedPlace = output.carriedPlace
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
@@ -172,11 +171,55 @@ actor FoundationModelInventoryParser: InventoryTranscriptParsing {
         throw BulkAddParserError.unavailable(.unsupported)
     }
 
+    func parsePassage(
+        text: String,
+        context: String,
+        carriedPlace: [String],
+        tree: BulkAddLocationTree
+    ) async throws -> BulkAddPassageOutput {
+        let availability = Self.currentAvailability()
+        guard availability.isAvailable else { throw BulkAddParserError.unavailable(availability) }
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            let result = try await readPassage(
+                context: context,
+                text: text,
+                carriedPlace: carriedPlace,
+                tree: tree,
+                allowSplit: true
+            )
+            var carried = carriedPlace
+            var candidates: [BulkAddCandidate] = []
+            for row in Self.withoutContainerRows(result.rows) {
+                let candidate = Self.candidate(
+                    name: row.name, quantity: row.quantity, emoji: row.emoji,
+                    place: row.place, tree: tree, carriedPlace: carried
+                )
+                candidates.append(candidate)
+                if let placed = candidate.destination.flatMap(tree.pathComponents(for:)),
+                   !Self.cleanPlace(row.place).isEmpty {
+                    carried = placed
+                }
+            }
+            let ending = Self.cleanPlace(result.endingPlace)
+            if !ending.isEmpty, let resolved = tree.destination(forPath: ending).flatMap(tree.pathComponents(for:)) {
+                carried = resolved
+            }
+            return BulkAddPassageOutput(candidates: candidates, carriedPlace: carried)
+        }
+        #endif
+        throw BulkAddParserError.unavailable(.unsupported)
+    }
+
     static let instructions = """
     You turn a spoken walk-through of a home into an inventory list.
     List each physical belonging the speaker says is kept somewhere. Skip filler, plans, opinions, \
-    and things the speaker says they threw away, lost, gave away, or don't have. When the speaker \
-    corrects themselves, use the correction.
+    and things the speaker says they threw away, lost, gave away, or don't have.
+    The speaker may correct themselves ("wait, no", "actually", "I mean", "scratch that"). Report \
+    only what they finally meant: the corrected item name and the corrected place. "The air \
+    mattress is in the guest room, wait, no, I moved it to the attic" means Air Mattress in Attic, \
+    listed once. If this passage corrects an item from the earlier words, list that item with the \
+    corrected place.
     For each item, write where it is exactly as the speaker described it, from the room down to \
     the smallest container, one part per entry. "In the garage on shelf two, the red bin has \
     headlamps" means Garage, Shelf 2, Red bin. Do not move an item to a different place than the \
@@ -229,10 +272,20 @@ actor FoundationModelInventoryParser: InventoryTranscriptParsing {
     /// The model sometimes returns one string like "Garage > Shelf 2" in a single entry.
     static func cleanPlace(_ place: [String]) -> [String] {
         place.flatMap(BulkAddText.pathComponents)
+            // "Closet, 2 sleeping bags rolled up": keep the place, drop the trailing clause.
+            .map { segment in String(segment.split(separator: ",", maxSplits: 1).first ?? Substring(segment)) }
+            .filter { !genericRoots.contains(BulkAddText.spokenKey($0)) }
             .filter { !BulkAddText.spokenKey($0).isEmpty }
             .filter { !["unknown", "none", "n/a", "unsorted"].contains(BulkAddText.spokenKey($0)) }
             .filter { !BulkAddText.isPositionDetail($0) }
+            // "Tool > Tool": the model sometimes repeats a level.
+            .reduce(into: [String]()) { path, segment in
+                if path.last.map(BulkAddText.spokenKey) != BulkAddText.spokenKey(segment) { path.append(segment) }
+            }
     }
+
+    /// The whole home is not a location of its own ("House > Shed" is the shed).
+    static let genericRoots: Set<String> = ["house", "home", "apartment", "whole house", "inside", "outside", "out back"]
 
     /// "Under the sink" said while in the kitchen means Kitchen > Under Sink. When no part of
     /// the spoken place is a saved location and it starts with a room-relative word, it is
@@ -274,7 +327,7 @@ actor FoundationModelInventoryParser: InventoryTranscriptParsing {
             sections.append("Before this passage the speaker was in: \(carriedPlace.joined(separator: " > "))")
         }
         if !context.isEmpty {
-            sections.append("Earlier words, for context only. Do not list items from them:\n\"\"\"\n\(context)\n\"\"\"")
+            sections.append("Earlier words, for context only. Do not list items from them unless this passage corrects one:\n\"\"\"\n\(context)\n\"\"\"")
         }
         sections.append("Passage:\n\"\"\"\n\(text)\n\"\"\"")
         sections.append("List the items in this passage and where the speaker said each one is.")
@@ -305,7 +358,7 @@ struct GeneratedInventoryRow {
     @Guide(description: "One emoji that matches the item.")
     var emoji: String
 
-    @Guide(description: "Where the speaker said the item is, from the room down to the container, one part per entry. Example: [\"Garage\", \"Shelf 2\", \"Red bin\"]. Empty if the speaker did not say.")
+    @Guide(description: "Where the speaker finally said the item is (after any correction), from the room down to the container, one part per entry. Example: [\"Garage\", \"Shelf 2\", \"Red bin\"]. Empty if the speaker did not say.")
     var place: [String]
 }
 

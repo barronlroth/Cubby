@@ -2,14 +2,14 @@ import Foundation
 
 /// Where a parsed row should be saved: an existing location in the target home,
 /// or a new location path that is created only when the review is saved.
-enum BulkAddDestination: Hashable {
+enum BulkAddDestination: Hashable, Codable {
     case existing(UUID)
     case new([String])
 }
 
 /// One item produced by the parser, the JSON path, or the plain-list fallback.
 /// Candidates are deduplicated before they become editable review rows.
-struct BulkAddCandidate: Equatable {
+struct BulkAddCandidate: Equatable, Codable {
     var name: String
     var emoji: String?
     var destination: BulkAddDestination?
@@ -82,6 +82,10 @@ enum BulkAddText {
         if words.dropFirst().contains(where: { ["by", "near", "beside", "next", "above", "below", "against"].contains($0) }) {
             return true
         }
+        // "top of the stairs", "end of the hall": a spot, not a container.
+        if words.count >= 3, words[1] == "of", ["top", "bottom", "end", "side", "back", "front", "middle", "foot", "head"].contains(words[0]) {
+            return true
+        }
         let rest = words.drop(while: { leadingPlaceWords.contains($0) })
         if let lead = rest.first, ["floor", "ground", "left", "right", "corner"].contains(lead) { return true }
         let detailOnly: Set<String> = ["floor", "ground", "left", "right", "side", "corner", "back", "front", "middle", "bottom", "top", "there", "here", "it",
@@ -130,6 +134,7 @@ enum BulkAddText {
             if text.contains(where: \.isUppercase) && !(text.first?.isUppercase == true && text.dropFirst().allSatisfy { !$0.isUppercase }) {
                 return text
             }
+            if let ordinal = ["1st": "First", "2nd": "Second", "3rd": "Third"][text.lowercased()] { return ordinal }
             if index > 0, lowercaseTitleWords.contains(text.lowercased()) { return text.lowercased() }
             return text.prefix(1).uppercased() + text.dropFirst()
         }.joined(separator: " ")

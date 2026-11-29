@@ -15,6 +15,7 @@
     <key>UIBackgroundModes</key>
     <array>
         <string>remote-notification</string>
+        <string>audio</string>
     </array>
     <key>UIAppFonts</key>
     <array>
@@ -47,5 +48,7 @@
             </array>
         </dict>
     </array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Cubby listens while you walk around and describe where things are, so it can add them for you. Speech is processed on this iPhone.</string>
 </dict>
 </plist>

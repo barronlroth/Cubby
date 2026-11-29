@@ -340,6 +340,11 @@ struct BulkAddMergerTests {
         #expect(FoundationModelInventoryParser.cleanPlace(["Shed", "Hook by the door"]) == ["Shed"])
         #expect(FoundationModelInventoryParser.cleanPlace(["Bathroom", "Upstairs", "Under Sink"]) == ["Bathroom", "Under Sink"])
         #expect(FoundationModelInventoryParser.cleanPlace(["Garage", "Tool Wall", "Hook"]) == ["Garage", "Tool Wall"])
+        #expect(FoundationModelInventoryParser.cleanPlace(["Bedroom", "Closet, 2 Sleeping Bags Rolled Up on Floor"]) == ["Bedroom", "Closet"])
+        #expect(FoundationModelInventoryParser.cleanPlace(["Office", "Filing Cabinet, Gray 1"]) == ["Office", "Filing Cabinet"])
+        #expect(FoundationModelInventoryParser.cleanPlace(["Hall Closet", "Top of Stairs", "Top Shelf"]) == ["Hall Closet", "Top Shelf"])
+        #expect(FoundationModelInventoryParser.cleanPlace(["House", "Shed"]) == ["Shed"])
+        #expect(BulkAddText.titleCased("1st aid kit") == "First Aid Kit")
 
         let echo = FoundationModelInventoryParser.candidate(
             name: "GUITAR CASE", quantity: 1, emoji: "🎸", place: ["Garage", "Shelf 2", "GUITAR"],
@@ -365,7 +370,8 @@ struct BulkAddMergerTests {
         #expect(prompt.contains("for spelling only"))
         #expect(prompt.contains("- Garage > Shelf 2 > Red bin"))
         #expect(prompt.contains("the speaker was in: Garage > Shelf 2"))
-        #expect(prompt.contains("Do not list items from them:\n\"\"\"\nearlier words"))
+        #expect(prompt.contains("Do not list items from them unless this passage corrects one:\n\"\"\"\nearlier words"))
+        #expect(FoundationModelInventoryParser.instructions.contains("wait, no"))
         let bare = FoundationModelInventoryParser.prompt(
             context: "", text: "x", carriedPlace: [], tree: tree, includesVocabulary: false
         )
