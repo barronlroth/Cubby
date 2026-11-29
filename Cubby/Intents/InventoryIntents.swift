@@ -101,7 +101,7 @@ struct AddItemsToCubbyIntent: AppIntent {
 struct AddItemsFromRecordingIntent: AppIntent {
     static let title: LocalizedStringResource = "Add Items from Recording"
     static let description = IntentDescription(
-        "Open Cubby to transcribe a recording of a walk-around on this iPhone and review the items in it before adding them.",
+        "Open Cubby to transcribe a recording of a walk-around on device and review the items in it before adding them.",
         categoryName: "Inventory"
     )
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
